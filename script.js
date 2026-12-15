@@ -390,6 +390,17 @@
   }
 
   /* ---------- 比較（スナップショット A/B） ---------- */
+  // 片側の読み込み中も、もう片側の入力は独立して処理する。
+  const readVersion = { a: 0, b: 0 };
+
+  function clearComparison() {
+    state.cmp.result = null;
+    $('#cmp-summary').hidden = true;
+    $('#cmp-ids').textContent = '';
+    $('#cmp-changed').textContent = '';
+    $('#cmp-list').textContent = '';
+  }
+
   function cmpStatusEl(side) {
     return $('#cmp-' + side + '-status');
   }
@@ -401,6 +412,8 @@
   }
 
   function setSnapshot(side, data, statusKey) {
+    readVersion[side]++;
+    clearComparison();
     state.cmp[side] = data;
     state.cmp.status[side] = data ? statusKey : null;
     renderCmpStatus(side);
@@ -418,7 +431,7 @@
   }
 
   function cmpError(side, key) {
-    state.cmp[side] = null;
+    setSnapshot(side, null);
     state.cmp.status[side] = key;
     cmpStatusEl(side).textContent = t(key);
   }
@@ -445,6 +458,8 @@
 
   async function readFile(side, file) {
     if (!file) return;
+    setSnapshot(side, null);
+    const version = readVersion[side];
     if (file.size > C.SNAPSHOT_MAX_BYTES) {
       cmpError(side, 'cmp.errTooLarge');
       return;
@@ -453,9 +468,10 @@
     try {
       text = await file.text();
     } catch (e) {
-      cmpError(side, 'cmp.errFile');
+      if (version === readVersion[side]) cmpError(side, 'cmp.errFile');
       return;
     }
+    if (version !== readVersion[side]) return;
     $('#cmp-' + side + '-text').value = text;
     readPasted(side);
   }
@@ -505,6 +521,8 @@
   }
 
   function swapSides() {
+    readVersion.a++;
+    readVersion.b++;
     const a = state.cmp.a;
     const sa = state.cmp.status.a;
     state.cmp.a = state.cmp.b;
@@ -521,6 +539,7 @@
 
   function initCompare() {
     for (const side of ['a', 'b']) {
+      $('#cmp-' + side + '-text').addEventListener('input', () => setSnapshot(side, null));
       $('#cmp-' + side + '-current').addEventListener('click', () => useCurrent(side));
       $('#cmp-' + side + '-paste').addEventListener('click', () => readPasted(side));
       $('#cmp-' + side + '-file').addEventListener('click', () => $('#cmp-' + side + '-input').click());
@@ -545,7 +564,7 @@
     }
     renderCmpStatus('a');
     renderCmpStatus('b');
-    if (state.cmp.result) runCompare();
+    if (!$('#cmp-summary').hidden) runCompare();
   }
 
   function toggleLanguage() {

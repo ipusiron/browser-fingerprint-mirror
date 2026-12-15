@@ -104,3 +104,37 @@ test('ユニーク度スコアの表示を残していない', () => {
   assert.doesNotMatch(html, /unique-score|score-desc|ユニーク度スコア/);
   assert.match(html, /<div class="id" id="fp-id">--<\/div>/);
 });
+
+test('比較欄の編集で古い表示を片付け、遅い読み込みで上書きしない', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const elements = new Map();
+  function get(sel) {
+    if (!elements.has(sel)) {
+      elements.set(sel, {
+        textContent: 'old',
+        addEventListener(event, fn) { this[event] = fn; },
+      });
+    }
+    return elements.get(sel);
+  }
+  const ctx = {
+    document: { readyState: 'loading', addEventListener() {}, querySelector: get },
+    FPCore: { SNAPSHOT_MAX_BYTES: 100 },
+    FPMessages: { t: key => key },
+  };
+  const src = read('script.js').replace('function initCompare()', 'globalThis.bind = initCompare; function initCompare()');
+  runInNewContext(src, ctx);
+  ctx.bind();
+  let finish;
+  const file = { size: 2, text: () => new Promise(resolve => { finish = resolve; }) };
+  get('#cmp-a-input').change({ target: { files: [file] } });
+  const a = get('#cmp-a-text');
+  a.value = 'new';
+  a.input();
+  finish('{}');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(a.value, 'new');
+  assert.equal(get('#cmp-summary').hidden, true);
+  assert.equal(get('#cmp-list').textContent, '');
+  assert.equal(get('#cmp-ids').textContent, '');
+});
